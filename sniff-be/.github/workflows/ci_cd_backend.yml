@@ -1,0 +1,88 @@
+name: CI_CD_BackEnd
+
+on:
+  push:
+    branches:
+      - main
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      # checkout the repo
+      - name: 'Checkout GitHub Action'
+        uses: actions/checkout@main
+
+      - name: 'Login via Azure CLI'
+        uses: azure/login@v2
+        with:
+          creds: ${{ secrets.AZURE_CREDENTIALS }}
+
+      - name: 'Build and push image'
+        uses: azure/docker-login@v1
+        with:
+          login-server: ${{ secrets.REGISTRY_LOGIN_SERVER }}
+          username: ${{ secrets.ACR_USERNAME }}
+          password: ${{ secrets.ACR_PASSWORD }}
+      # - run: |
+      #     docker build . -t ${{ secrets.REGISTRY_LOGIN_SERVER }}/learnon-be:${{ github.sha }}
+      #     docker push ${{ secrets.REGISTRY_LOGIN_SERVER }}/learnon-be:${{ github.sha }}
+
+      - name: 'Build and push Docker image'
+        uses: docker/build-push-action@v4
+        with:
+          context: .
+          push: true
+          tags: |
+            ${{ secrets.REGISTRY_LOGIN_SERVER }}/learnon-be:${{ github.sha }}
+            ${{ secrets.REGISTRY_LOGIN_SERVER }}/learnon-be:latest
+  deployment:
+    runs-on: ubuntu-latest
+    needs: [build]
+    steps:
+      - name: 'Checkout GitHub Action'
+        uses: actions/checkout@main
+      # Set the target AKS cluster.
+      - uses: Azure/aks-set-context@v1
+        with:
+          creds: '${{ secrets.AZURE_CREDENTIALS }}'
+          cluster-name: Cluster
+          resource-group: LearnOn4
+
+      - uses: Azure/k8s-create-secret@v1
+        name: 'Create secrets'
+        with:
+          container-registry-url: ${{ secrets.REGISTRY_LOGIN_SERVER }}
+          container-registry-username: ${{ secrets.ACR_USERNAME }}
+          container-registry-password: ${{ secrets.ACR_PASSWORD }}
+          secret-name: k8s-secret
+
+      - name: Create Kubernetes Secret
+        uses: Azure/k8s-create-secret@v1
+        with:
+          secret-name: learnon-secrets
+          namespace: default
+          secret-type: generic
+          arguments: |
+            --from-literal=API_HOST_PROD=${{ secrets.API_HOST_PROD }} \
+            --from-literal=PORT=${{ secrets.PORT }} \
+            --from-literal=DB_NAME=${{ secrets.DB_NAME }} \
+            --from-literal=DB_HOST=${{ secrets.DB_HOST }} \
+            --from-literal=DB_PORT=${{ secrets.DB_PORT }} \
+            --from-literal=DB_USER=${{ secrets.DB_USER }} \
+            --from-literal=DB_PASSWORD=${{ secrets.DB_PASSWORD }} \
+            --from-literal=AZURE_STORAGE_SAS_KEY=${{ secrets.AZURE_STORAGE_SAS_KEY }} \
+            --from-literal=AZURE_STORAGE_ACCOUNT=${{ secrets.AZURE_STORAGE_ACCOUNT }} \
+            --from-literal=JWT_SECRET=${{ secrets.JWT_SECRET }} \
+            --from-literal=DATABASE_URL=${{ secrets.DATABASE_URL }} \
+            --from-literal=FRONTEND_PROD_URL=${{ secrets.FRONTEND_PROD_URL }}
+
+      - uses: Azure/k8s-deploy@v1
+        name: 'Deploy backend'
+        with:
+          manifests: |
+            ./manifests/backend-prod.yaml
+          images: |
+            ${{ secrets.REGISTRY_LOGIN_SERVER }}/learnon-be:${{ github.sha }}
+          imagepullsecrets: |
+            k8s-secret

@@ -1,0 +1,45 @@
+version: '3'
+ 
+services:
+  sniff-backend:
+    build: ./sniff-be
+    container_name: sniff-be
+    env_file: .env
+    ports:
+      - "3000:3000"
+    networks:
+      - app-network
+    depends_on:
+      - sniff-db
+ 
+  sniff-frontend:
+    build: ./sniff-fe
+    container_name: sniff-fe
+    env_file: .env
+    ports:
+      - "80:80"
+    networks:
+      - app-network
+    depends_on:
+      - sniff-backend
+ 
+  sniff-db:
+    image: postgres:16
+    container_name: sniff-db
+    ports:
+      - "5433:5432"
+    environment:
+      POSTGRES_USER: postgres
+      POSTGRES_PASSWORD: 1
+      POSTGRES_DB: sniff-db
+    volumes:
+      - postgres-data:/var/lib/postgresql/data
+    networks:
+      - app-network
+ 
+networks:
+  app-network:
+    driver: bridge
+ 
+volumes:
+  postgres-data:

@@ -1,0 +1,61 @@
+name: Pull request check
+
+on:
+  pull_request:
+    branches:
+      - main
+      - dev
+  push:
+    branches:
+      - main
+      - dev
+
+jobs:
+  checks:
+    runs-on: ubuntu-latest
+
+    steps:
+      # Checkout the code
+      - name: Checkout code
+        uses: actions/checkout@v3
+
+      # Read Node.js version from .nvmrc and export it as an environment variable
+      - name: Read .nvmrc
+        run: echo "NVMRC=$(cat .nvmrc)" >> $GITHUB_ENV
+
+      # Set up Node.js version
+      - name: Set up Node.js
+        uses: actions/setup-node@v3
+        with:
+          node-version: '${{ env.NVMRC }}'
+
+      # Install dependencies
+      - name: Install dependencies
+        run: npm ci
+
+      # Run ESLint for linting
+      - name: Run ESLint
+        run: npm run lint
+
+      # Run Prettier check
+      - name: Prettier Check
+        run: npm run format:check
+
+      # Run tests
+      - name: Run tests
+        run: npm run test
+
+      # Run coverage
+      - name: Run coverage
+        run: npm run test:cov
+
+      # Upload coverage report
+      - name: Upload coverage report
+        uses: actions/upload-artifact@v3
+        with:
+          name: coverage-report
+          path: coverage/
+
+      # Build the project
+      - name: Build the project
+        run: npm run build
